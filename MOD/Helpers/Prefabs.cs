@@ -5,8 +5,6 @@ using ExtraLib.Prefabs;
 using ExtraLib.Systems.UI;
 using Game.Prefabs;
 using UnityEngine;
-using static Game.Rendering.NotificationIconBufferSystem;
-using static Colossal.AssetPipeline.Diagnostic.Report;
 
 namespace ExtraLib.Helpers
 {
@@ -61,15 +59,14 @@ namespace ExtraLib.Helpers
                 return null;
             }
 
+            WarnIfMerged(Category);
             return Category;
 
         }
 
         public static UIAssetCategoryPrefab GetOrCreateUIAssetCategoryPrefab(UIAssetMenuPrefab menuPrefab, string catName, Func<PrefabBase, string> getIcons, string behindcat = null)
         {
-            UIAssetCategoryPrefab uIAssetMenuPrefab = GetOrCreateUIAssetCategoryPrefab(menuPrefab, catName, "", behindcat);
-            uIAssetMenuPrefab.GetComponent<UIObject>().m_Icon = getIcons(uIAssetMenuPrefab);
-            return uIAssetMenuPrefab;
+            return GetOrCreateUIAssetCategoryPrefabCore(menuPrefab, catName, null, getIcons, behindcat);
         }
 
         public static UIAssetCategoryPrefab GetOrCreateUIAssetCategoryPrefab(string menuName, string catName, Func<PrefabBase, string> getIcons, string behindcat = null)
@@ -84,11 +81,23 @@ namespace ExtraLib.Helpers
 
         public static UIAssetCategoryPrefab GetOrCreateUIAssetCategoryPrefab(UIAssetMenuPrefab menuPrefab, string catName, string iconPath, string behindcat = null)
         {
+            return GetOrCreateUIAssetCategoryPrefabCore(menuPrefab, catName, iconPath, null, behindcat);
+        }
 
+        private static UIAssetCategoryPrefab GetOrCreateUIAssetCategoryPrefabCore(UIAssetMenuPrefab menuPrefab, string catName, string iconPath, Func<PrefabBase, string> getIcons, string behindcat)
+        {
+            // An existing category is returned as is: its icon and position are not changed.
             if (EL.m_PrefabSystem.TryGetPrefab(new PrefabID(nameof(UIAssetCategoryPrefab), catName), out var p1)
                 && p1 is UIAssetCategoryPrefab newCategory)
             {
+                WarnIfMerged(newCategory);
                 return newCategory;
+            }
+
+            if (menuPrefab == null)
+            {
+                EL.Logger.Error($"Can't create the UIAssetCategoryPrefab {catName}: its menu is null.");
+                return null;
             }
 
             UIAssetCategoryPrefab behindCategory = null;
@@ -101,24 +110,40 @@ namespace ExtraLib.Helpers
                     EL.Logger.Error($"Failed to get the UIAssetCategoryPrefab with this name : {behindcat}");
                     return null;
                 }
-                else
-                {
-                    behindCategory = behindCategory2;
-                }
+
+                // A merged category is hidden: place the new one behind the category it is merged into.
+                behindCategory = UIAssetCategoryMerge.Resolve(behindCategory2) as UIAssetCategoryPrefab ?? behindCategory2;
             }
 
             newCategory = ScriptableObject.CreateInstance<UIAssetCategoryPrefab>();
             newCategory.name = catName;
             newCategory.m_Menu = menuPrefab;
             var newCategoryUI = newCategory.AddComponent<UIObject>();
-            newCategoryUI.m_Icon = iconPath;
-            if (behindCategory != null) newCategoryUI.m_Priority = behindCategory.GetComponent<UIObject>().m_Priority + 1;
+            newCategoryUI.m_Icon = getIcons != null ? getIcons(newCategory) : iconPath;
+            if (behindCategory != null) newCategoryUI.m_Priority = GetPriorityBehind(behindCategory);
             newCategoryUI.active = true;
             newCategoryUI.m_IsDebugObject = false;
 
             EL.m_PrefabSystem.AddPrefab(newCategory);
 
             return newCategory;
+        }
+
+        /// <summary>
+        /// Since 1.6.5f1 a vanilla category can be merged into another one (UIAssetCategoryMerge):
+        /// it is not shown in its menu and its assets show in the other category.
+        /// </summary>
+        private static void WarnIfMerged(UIAssetCategoryPrefab category)
+        {
+            UIGroupPrefab resolved = UIAssetCategoryMerge.Resolve(category);
+            if (resolved != null && resolved != category)
+                EL.Logger.Warn($"The UIAssetCategoryPrefab {category.name} is merged into {resolved.name}: it is not shown in the toolbar, its assets show in {resolved.name}.");
+        }
+
+        private static int GetPriorityBehind(PrefabBase behind)
+        {
+            UIObject behindUI = behind.GetComponent<UIObject>();
+            return behindUI != null ? behindUI.m_Priority + 1 : 0;
         }
 
         public static UIAssetChildCategoryPrefab GetUIAssetChildCategoryPrefab(string cat)
@@ -170,7 +195,7 @@ namespace ExtraLib.Helpers
             newCategory.parentCategory = parentCategory;
             var newCategoryUI = newCategory.AddComponent<UIObject>();
             newCategoryUI.m_Icon = iconPath ?? Icons.GetIcon(newCategory);
-            if (behindCategory != null) newCategoryUI.m_Priority = behindCategory.GetComponent<UIObject>().m_Priority + 1;
+            if (behindCategory != null) newCategoryUI.m_Priority = GetPriorityBehind(behindCategory);
             newCategoryUI.active = true;
             newCategoryUI.m_IsDebugObject = false;
 
@@ -204,6 +229,7 @@ namespace ExtraLib.Helpers
             var parentCategoryUI = parentCategory.AddComponent<UIObject>();
             parentCategoryUI.m_Icon = iconPath ?? Icons.GetIcon(parentCategory);
             parentCategoryUI.active = true;
+            parentCategoryUI.m_IsDebugObject = false;
 
             EL.m_PrefabSystem.AddPrefab(parentCategory);
 
@@ -231,27 +257,7 @@ namespace ExtraLib.Helpers
         /// <param name="offset">The position of the menu in is group.</param>
         public static void CreateUIAssetMenuPrefab(string menuName, Func<PrefabBase, string> getIcons, string toolBarGroup = "Services Toolbar Group", int offset = 999)
         {
-            if (!EL.m_PrefabSystem.TryGetPrefab(new PrefabID(nameof(UIAssetMenuPrefab), menuName), out var p1)
-                || p1 is not UIAssetMenuPrefab menuPrefab)
-            {
-
-                if (!EL.m_PrefabSystem.TryGetPrefab(new PrefabID(nameof(UIToolbarGroupPrefab), toolBarGroup), out PrefabBase prefab) || prefab is not UIToolbarGroupPrefab uIToolbarGroupPrefab)
-                {
-                    EL.Logger.Error($"Failed to get the UIToolbarGroupPrefab with this name : {toolBarGroup}");
-                    return;
-                }
-
-                menuPrefab = ScriptableObject.CreateInstance<UIAssetMenuPrefab>();
-                menuPrefab.name = menuName;
-                var MenuUI = menuPrefab.AddComponent<UIObject>();
-                MenuUI.m_Icon = getIcons(menuPrefab);
-                MenuUI.m_Priority = offset;
-                MenuUI.active = true;
-                MenuUI.m_IsDebugObject = false;
-                MenuUI.m_Group = uIToolbarGroupPrefab;
-
-                EL.m_PrefabSystem.AddPrefab(menuPrefab);
-            }
+            GetOrCreateNewUIAssetMenuPrefab(menuName, getIcons, toolBarGroup, offset);
         }
 
 

@@ -7,9 +7,22 @@ namespace ExtraLib.ClassExtension
     {
         public static void RemoveElement(this UIGroupPrefab uIGroupPrefab, Entity entity)
         {
-            Entity entity2 = EL.m_PrefabSystem.GetEntity(uIGroupPrefab);
-            var uiGroupBuffer = EL.m_EntityManager.GetBuffer<UIGroupElement>(entity2);//.Add(new UIGroupElement(entity));
-            var unlockRequirementBuffer = EL.m_EntityManager.GetBuffer<UnlockRequirement>(entity2);//.Add(new UnlockRequirement(entity, UnlockFlags.RequireAny));
+            RemoveElement(EL.m_PrefabSystem.GetEntity(uIGroupPrefab), entity);
+        }
+
+        /// <summary>
+        /// Removes <paramref name="entity"/> from the UIGroupElement and UnlockRequirement buffers of the group entity.
+        /// Does nothing if the group entity is null or has no such buffers.
+        /// </summary>
+        public static void RemoveElement(Entity groupEntity, Entity entity)
+        {
+            if (groupEntity == Entity.Null
+                || !EL.m_EntityManager.HasBuffer<UIGroupElement>(groupEntity)
+                || !EL.m_EntityManager.HasBuffer<UnlockRequirement>(groupEntity))
+                return;
+
+            var uiGroupBuffer = EL.m_EntityManager.GetBuffer<UIGroupElement>(groupEntity);
+            var unlockRequirementBuffer = EL.m_EntityManager.GetBuffer<UnlockRequirement>(groupEntity);
 
 
             for (int i = 0; i < uiGroupBuffer.Length; i++)
