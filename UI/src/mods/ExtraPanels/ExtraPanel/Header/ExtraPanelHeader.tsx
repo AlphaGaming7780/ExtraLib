@@ -36,12 +36,12 @@ export const ExtraPanelHeader = ({ extraPanel }: propsExtraPanelHeader): ReactNo
             tinted={true}
             focusKey={FOCUS_DISABLED$}
             theme={RoundHighlightButtonSCSS}
-            onSelect={(e: any) => {
+            onSelect={() => {
                 extraPanel.isExpanded ?
                     CollapseExtraPanel(extraPanel) :
                     ExpandExtraPanel(extraPanel)
             }}
-            onMouseDown={(e: MouseEvent) => {
+            onMouseDown={(e: React.MouseEvent) => {
                 e.preventDefault();
                 e.stopPropagation();
             }}
@@ -55,10 +55,10 @@ export const ExtraPanelHeader = ({ extraPanel }: propsExtraPanelHeader): ReactNo
                 tinted={true}
                 focusKey={FOCUS_DISABLED$}
                 theme={RoundHighlightButtonSCSS}
-                onSelect={(e: any) => {
+                onSelect={() => {
                     SetFullScreenExtraPanel(extraPanel, !extraPanel.isFullScreen)
                 }}
-                onMouseDown={(e: MouseEvent) => {
+                onMouseDown={(e: React.MouseEvent) => {
                     e.preventDefault();
                     e.stopPropagation();
                 }}
@@ -72,7 +72,7 @@ export const ExtraPanelHeader = ({ extraPanel }: propsExtraPanelHeader): ReactNo
             focusKey={FOCUS_DISABLED$}
             theme={RoundHighlightButtonSCSS}
             onSelect={ () => CloseExtraPanel(extraPanel)}
-            onMouseDown={(e : MouseEvent) => {
+            onMouseDown={(e: React.MouseEvent) => {
                 e.preventDefault();
                 e.stopPropagation();
             }}
