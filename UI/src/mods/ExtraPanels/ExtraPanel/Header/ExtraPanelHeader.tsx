@@ -3,10 +3,10 @@ import { CloseExtraPanel, CollapseExtraPanel, ExpandExtraPanel, ExtraPanelType, 
 import classNames from "classnames";
 import ExtraPanelHeaderSCSS from "./ExtraPanelHeader.module.scss"
 import { useLocalization } from "cs2/l10n";
-import { IconButton } from "../../../../../game-ui/common/input/button/icon-button";
-import { PanelSCSS } from "../../../../../game-ui/common/panel/panel.module.scss";
-import { RoundHighlightButtonSCSS } from "../../../../../game-ui/common/input/button/themes/round-highlight-button.module.scss";
-import { FOCUS_DISABLED$ } from "../../../../../game-ui/common/focus/focus-key";
+import { IconButton } from "@game-ui/common/input/button/icon-button";
+import { PanelSCSS } from "@game-ui/common/panel/panel.module.scss";
+import { RoundHighlightButtonSCSS } from "@game-ui/common/input/button/themes/round-highlight-button.module.scss";
+import { FOCUS_DISABLED$ } from "@game-ui/common/focus/focus-key";
 
 export interface propsExtraPanelHeader extends HTMLAttributes<HTMLDivElement> {
     extraPanel: ExtraPanelType;

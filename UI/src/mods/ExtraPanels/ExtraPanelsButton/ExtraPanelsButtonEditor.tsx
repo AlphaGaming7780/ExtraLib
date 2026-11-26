@@ -1,5 +1,5 @@
-import { EditorToolbarSCSS } from "../../../../game-ui/editor/components/toolbar/toolbar.module.scss";
-import { EditorToolButtonSCSS } from "../../../../game-ui/editor/themes/editor-tool-button.module.scss";
+import { EditorToolbarSCSS } from "@game-ui/editor/components/toolbar/toolbar.module.scss";
+import { EditorToolButtonSCSS } from "@game-ui/editor/themes/editor-tool-button.module.scss";
 import { ExtraPanelsButton } from "./ExtraPanelsButton";
 import styles from "./ExtraPanelsButton.module.scss";
 import classNames from "classnames";

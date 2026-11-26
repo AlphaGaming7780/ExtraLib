@@ -1,6 +1,6 @@
 import { ExtraPanelType } from "../../ExtraPanelType";
 import { extraPanelsFooterComponents } from "../../ExtraPanelEntryPoint";
-import { TypedRenderer } from "../../../../../game-ui/common/typed-renderer/typed-renderer";
+import { TypedRenderer } from "@game-ui/common/typed-renderer/typed-renderer";
 
 export interface propsExtraFooterRenderer {
     extraPanel: ExtraPanelType,

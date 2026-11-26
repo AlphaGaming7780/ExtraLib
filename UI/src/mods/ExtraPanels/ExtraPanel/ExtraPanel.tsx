@@ -7,7 +7,7 @@ import classNames from "classnames"
 import ExtraPanelSCSS from "./ExtraPanel.module.scss"
 import { BetterDragEventData, BetterDragHandle } from "../../Utilities/BetterDragHandle"
 import { Number2 } from "cs2/bindings"
-import { TypedRenderer } from "../../../../game-ui/common/typed-renderer/typed-renderer"
+import { TypedRenderer } from "@game-ui/common/typed-renderer/typed-renderer"
 import { extraPanelsComponents, extraPanelsFooterComponents } from "../ExtraPanelEntryPoint"
 import { pxToRem, remToPx } from "../../Utilities/RemHelper"
 

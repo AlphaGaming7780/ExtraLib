@@ -1,7 +1,7 @@
 import { bindValue, useValue } from "cs2/api";
 import { ModuleRegistryExtend } from "cs2/modding";
-import { CategoryItem, PropsAssetCategoryTabBar } from "../../game-ui/game/components/asset-menu/asset-category-tab-bar/asset-category-tab-bar";
-import { AssetCategoryTabBarSCSS } from "../../game-ui/game/components/asset-menu/asset-category-tab-bar/asset-category-tab-bar.module.scss";
+import { CategoryItem, PropsAssetCategoryTabBar } from "@game-ui/game/components/asset-menu/asset-category-tab-bar/asset-category-tab-bar";
+import { AssetCategoryTabBarSCSS } from "@game-ui/game/components/asset-menu/asset-category-tab-bar/asset-category-tab-bar.module.scss";
 import { AssetCategory, Entity, toolbar } from "cs2/bindings";
 import { entityEquals } from "cs2/utils";
 

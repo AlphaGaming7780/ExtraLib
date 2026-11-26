@@ -9,24 +9,24 @@ import React, {
 } from "react";
 import classNames from "classnames";
 
-import { InputActionConsumer } from "../../../../game-ui/common/input-events/input-action-consumer";
-import { ClassNameTransition } from "../../../../game-ui/common/animations/class-name-transition";
-import { useTransitionSounds } from "../../../../game-ui/common/animations/transition-sounds";
-import { ActiveFocusDiv } from "../../../../game-ui/common/focus/focus-div";
-import { AutoNavigationScope } from "../../../../game-ui/common/focus/auto-navigation-scope";
-import { FocusKeyOverride } from "../../../../game-ui/common/focus/focus-key-override";
-import { FocusRoot } from "../../../../game-ui/common/focus/focus-root";
-import { useFocused } from "../../../../game-ui/common/focus/focus-hooks";
-import { FocusContext } from "../../../../game-ui/common/focus/focus-controller";
-import { NavigationDirection } from "../../../../game-ui/common/focus/navigation";
-import { useGamepadActive } from "../../../../game-ui/common/hooks/use-control-scheme";
-import { useInputActionActive } from "../../../../game-ui/common/data-binding/input-bindings";
-import { FloatingInputHint } from "../../../../game-ui/common/input-events/action-hints/input-hint/floating-input-hint";
-import { usePanelTheme } from "../../../../game-ui/common/panel/panel-theme";
-import { PanelContext } from "../../../../game-ui/common/panel/panel-context";
-import { DefaultPanelSCSS } from "../../../../game-ui/common/panel/themes/default.module.scss";
-import { PanelTransitionSCSS } from "../../../../game-ui/common/panel/themes/panel-transition.module.scss";
-import { CursorSCSS } from "../../../../game-ui/editor/widgets/fields/animation-curve-field/cursor.module.scss";
+import { InputActionConsumer } from "@game-ui/common/input-events/input-action-consumer";
+import { ClassNameTransition } from "@game-ui/common/animations/class-name-transition";
+import { useTransitionSounds } from "@game-ui/common/animations/transition-sounds";
+import { ActiveFocusDiv } from "@game-ui/common/focus/focus-div";
+import { AutoNavigationScope } from "@game-ui/common/focus/auto-navigation-scope";
+import { FocusKeyOverride } from "@game-ui/common/focus/focus-key-override";
+import { FocusRoot } from "@game-ui/common/focus/focus-root";
+import { useFocused } from "@game-ui/common/focus/focus-hooks";
+import { FocusContext } from "@game-ui/common/focus/focus-controller";
+import { NavigationDirection } from "@game-ui/common/focus/navigation";
+import { useGamepadActive } from "@game-ui/common/hooks/use-control-scheme";
+import { useInputActionActive } from "@game-ui/common/data-binding/input-bindings";
+import { FloatingInputHint } from "@game-ui/common/input-events/action-hints/input-hint/floating-input-hint";
+import { usePanelTheme } from "@game-ui/common/panel/panel-theme";
+import { PanelContext } from "@game-ui/common/panel/panel-context";
+import { DefaultPanelSCSS } from "@game-ui/common/panel/themes/default.module.scss";
+import { PanelTransitionSCSS } from "@game-ui/common/panel/themes/panel-transition.module.scss";
+import { CursorSCSS } from "@game-ui/editor/widgets/fields/animation-curve-field/cursor.module.scss";
 import styles from "./ExtraPanel.module.scss";
 
 /* =========================================================
@@ -88,7 +88,7 @@ export interface PanelProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "
  * FOCUS KEYS
  * ======================================================= */
 
-import { useUniqueFocusKey, FOCUS_AUTO$ } from "../../../../game-ui/common/focus/focus-key";
+import { useUniqueFocusKey, FOCUS_AUTO$ } from "@game-ui/common/focus/focus-key";
 
 /* =========================================================
  * RESIZE HANDLE

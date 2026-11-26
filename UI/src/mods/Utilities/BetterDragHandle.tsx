@@ -1,5 +1,5 @@
 import { JSXElementConstructor, ReactElement, useRef, useState } from "react"
-import { DragEventData, useMouseDragEvents } from "../../../game-ui/common/hooks/use-mouse-drag-events"
+import { DragEventData, useMouseDragEvents } from "@game-ui/common/hooks/use-mouse-drag-events"
 import { Number2 } from "cs2/bindings"
 import React from "react"
 
