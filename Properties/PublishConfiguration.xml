@@ -36,9 +36,9 @@ Special thanks to YenYang, T.D.W and krzychu124 for their invaluable tips and as
 	<!--Link to the forum post where the Mod can be discussed-->
 	<ForumLink Value="" />
 	<!--Version of the Mod-->
-	<ModVersion Value="1.4.13" />
+	<ModVersion Value="1.4.14" />
 	<!--Recommended version of the base game to use the Mod-->
-	<GameVersion Value="1.6.*" />
+	<GameVersion Value="1.7.*" />
 	<!--Dependency for the Mod, can be set multiple times-->
 	<Dependency Id="" />
 	<!-- Required DLC, can be set multiple times. Supported values are "Landmark Buildings", "San Fransisco Set", "Beach Properties", "Urban Promenades", "Modern Architecture" -->
@@ -47,8 +47,11 @@ Special thanks to YenYang, T.D.W and krzychu124 for their invaluable tips and as
 	<!--<ChangeLog Value="TEST" />-->
 	<ChangeLog>
 ### Improvements
-- EDT BETA stuff
-- EAI BETA stuff
+- Updated for game version 1.7.0f1.
+- Adapted to the new asset categories of game version 1.6.5f1.
+
+### Fixes
+- ExtraPanels can now be closed with Esc (or B on a controller).
 	</ChangeLog>
 	<!--External link. supported types are discord, github, youtube, twitch, x, paypal, patreon-->
 	<ExternalLink Type="crowdin" Url="https://crowdin.com/project/extralib" />

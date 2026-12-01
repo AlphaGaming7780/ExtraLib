@@ -9,16 +9,22 @@ import React, {
 } from "react";
 import classNames from "classnames";
 
-import { InputActionConsumer } from "@game-ui/common/input-events/input-action-consumer";
+import {
+    ActiveFocusDiv,
+    AutoNavigationScope,
+    BackConsumer,
+    FOCUS_AUTO,
+    FocusContext,
+    FocusKeyOverride,
+    FocusRoot,
+    InputAction,
+    NavigationDirection,
+    useFocused,
+    useUniqueFocusKey,
+} from "cs2/input";
+
 import { ClassNameTransition } from "@game-ui/common/animations/class-name-transition";
 import { useTransitionSounds } from "@game-ui/common/animations/transition-sounds";
-import { ActiveFocusDiv } from "@game-ui/common/focus/focus-div";
-import { AutoNavigationScope } from "@game-ui/common/focus/auto-navigation-scope";
-import { FocusKeyOverride } from "@game-ui/common/focus/focus-key-override";
-import { FocusRoot } from "@game-ui/common/focus/focus-root";
-import { useFocused } from "@game-ui/common/focus/focus-hooks";
-import { FocusContext } from "@game-ui/common/focus/focus-controller";
-import { NavigationDirection } from "@game-ui/common/focus/navigation";
 import { useGamepadActive } from "@game-ui/common/hooks/use-control-scheme";
 import { useInputActionActive } from "@game-ui/common/data-binding/input-bindings";
 import { FloatingInputHint } from "@game-ui/common/input-events/action-hints/input-hint/floating-input-hint";
@@ -72,7 +78,7 @@ export interface PanelProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "
     unfocusedHintAction?: string;
     footerHintAsTooltip?: boolean;
 
-    backActionOverride?: string;
+    backActionOverride?: InputAction;
     actionContext?: any;
 
     resizable?: boolean | ResizeEdge;
@@ -83,12 +89,6 @@ export interface PanelProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "
     onResizing?: (result: ResizeResult) => void;
     onResizeEnd?: (result: ResizeResult) => void;
 }
-
-/* =========================================================
- * FOCUS KEYS
- * ======================================================= */
-
-import { useUniqueFocusKey, FOCUS_AUTO$ } from "@game-ui/common/focus/focus-key";
 
 /* =========================================================
  * RESIZE HANDLE
@@ -299,9 +299,9 @@ export const Panel = forwardRef<HTMLDivElement, PanelProps>(function Panel(
     const panelRef = (ref as React.RefObject<HTMLDivElement>) || internalRef;
     const headerRef = useRef<HTMLDivElement>(null);
 
-    const PANEL_HEADER_KEY = useUniqueFocusKey(FOCUS_AUTO$, "PanelHeader");
-    const PANEL_CONTENT_KEY = useUniqueFocusKey(FOCUS_AUTO$, "PanelContent");
-    const PANEL_FOOTER_KEY = useUniqueFocusKey(FOCUS_AUTO$, "PanelFooter");
+    const PANEL_HEADER_KEY = useUniqueFocusKey(FOCUS_AUTO, "PanelHeader");
+    const PANEL_CONTENT_KEY = useUniqueFocusKey(FOCUS_AUTO, "PanelContent");
+    const PANEL_FOOTER_KEY = useUniqueFocusKey(FOCUS_AUTO, "PanelFooter");
 
     useTransitionSounds(transitionSounds);
 
@@ -346,9 +346,9 @@ export const Panel = forwardRef<HTMLDivElement, PanelProps>(function Panel(
     }, [sizeOverride, style]);
 
     const panelUI = (
-        <InputActionConsumer
+        <BackConsumer
             onAction={onClose}
-            action={backActionOverride}
+            action={backActionOverride ?? "Close"}
             actionContext={actionContext}
         >
             <PanelContext.Provider value={contextValue}>
@@ -366,13 +366,13 @@ export const Panel = forwardRef<HTMLDivElement, PanelProps>(function Panel(
                             direction={NavigationDirection.Vertical}
                         >
                             {hasHeader && (
-                                <FocusKeyOverride focusKey={PANEL_HEADER_KEY}>
+                                <FocusKeyOverride focusKey={PANEL_HEADER_KEY ?? undefined}>
                                     <div ref={headerRef} className={classNames(resolvedTheme.header, headerClassName, { [styles.borderBottom]: !hasFooter && !hasContent })}>{header}</div>
                                 </FocusKeyOverride>
                             )}
 
                             {hasContent && (
-                                <FocusKeyOverride focusKey={PANEL_CONTENT_KEY}>
+                                <FocusKeyOverride focusKey={PANEL_CONTENT_KEY ?? undefined}>
                                     <div className={classNames(resolvedTheme.content, contentClassName, { [styles.borderBottom]: !hasFooter })} style={contentStyle}>
                                         {children}
                                     </div>
@@ -380,7 +380,7 @@ export const Panel = forwardRef<HTMLDivElement, PanelProps>(function Panel(
                             )}
 
                             {hasFooter && (
-                                <FocusKeyOverride focusKey={PANEL_FOOTER_KEY}>
+                                <FocusKeyOverride focusKey={PANEL_FOOTER_KEY ?? undefined}>
                                     <div className={classNames(resolvedTheme.footer, styles.borderBottom)}>{footer}</div>
                                 </FocusKeyOverride>
                             )}
@@ -404,7 +404,7 @@ export const Panel = forwardRef<HTMLDivElement, PanelProps>(function Panel(
                     </ActiveFocusDiv>
                 </ClassNameTransition>
             </PanelContext.Provider>
-        </InputActionConsumer>
+        </BackConsumer>
     );
 
     return allowFocusExit ? panelUI : <FocusRoot>{panelUI}</FocusRoot>;
