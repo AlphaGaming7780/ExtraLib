@@ -5,9 +5,16 @@ namespace ExtraLib.ClassExtension
 {
     public static class UIGroupPrefabExtension
     {
+        /// <summary>
+        /// Removes <paramref name="entity"/> from the group. Since 1.6.5f1 a category can be merged into another one
+        /// (UIAssetCategoryMerge) and the game puts the assets in the resolved category, so the group is resolved first.
+        /// Does nothing if the group is null.
+        /// </summary>
         public static void RemoveElement(this UIGroupPrefab uIGroupPrefab, Entity entity)
         {
-            RemoveElement(EL.m_PrefabSystem.GetEntity(uIGroupPrefab), entity);
+            UIGroupPrefab group = UIAssetCategoryMerge.Resolve(uIGroupPrefab);
+            if (group == null) return;
+            RemoveElement(EL.m_PrefabSystem.GetEntity(group), entity);
         }
 
         /// <summary>
@@ -43,9 +50,13 @@ namespace ExtraLib.ClassExtension
                 }
             }
         }
+        /// <summary>
+        /// Adds <paramref name="entity"/> to the group. The group is resolved first (UIAssetCategoryMerge, 1.6.5f1+),
+        /// the same way the game's UIObject does, so the asset lands in the category that is really shown.
+        /// </summary>
         public static void AddElement(this UIGroupPrefab uIGroupPrefab, Entity entity)
         {
-            Entity entity2 = EL.m_PrefabSystem.GetEntity(uIGroupPrefab);
+            Entity entity2 = EL.m_PrefabSystem.GetEntity(UIAssetCategoryMerge.Resolve(uIGroupPrefab));
             DynamicBuffer<UIGroupElement> uiGroupBuffer = EL.m_EntityManager.GetBuffer<UIGroupElement>(entity2);
 
             bool isNotInTheBuffer = true;

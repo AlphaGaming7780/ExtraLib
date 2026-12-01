@@ -38,12 +38,32 @@ namespace ExtraLib.Helpers
         /// <param name="legacyRelativePaths">The old dedicated settings files, most recent first.</param>
         public static void MigrateSettingsFile(this ModSetting setting, string settingsName, Logger logger = null, params string[] legacyRelativePaths)
         {
+            MigrateSettingsFile(setting, settingsName, Array.Empty<string>(), logger, legacyRelativePaths);
+        }
+
+        /// <summary>
+        /// Same as <see cref="MigrateSettingsFile(ModSetting, string, Logger, string[])"/>, and also renames the section:
+        /// the old data is looked for under <paramref name="settingsName"/> first, then under each name of
+        /// <paramref name="legacySettingsNames"/> (in that order), in the old fragments and in the legacy files. It is written to
+        /// the new file under <paramref name="settingsName"/>, and the sections with an old name are detached like the others.
+        /// </summary>
+        /// <param name="setting">The setting instance, used for its <see cref="FileLocationAttribute"/>.</param>
+        /// <param name="settingsName">The new name, given to LoadSettings, which is also the section name in the .coc files.</param>
+        /// <param name="legacySettingsNames">The old section names, most recent first.</param>
+        /// <param name="logger">The mod logger; ExtraLib's one if null.</param>
+        /// <param name="legacyRelativePaths">The old dedicated settings files, most recent first.</param>
+        public static void MigrateSettingsFile(this ModSetting setting, string settingsName, string[] legacySettingsNames, Logger logger = null, params string[] legacyRelativePaths)
+        {
             logger ??= EL.Logger;
 
             try
             {
                 string newRelativePath = setting?.GetType().GetCustomAttribute<FileLocationAttribute>()?.fileName;
                 if (string.IsNullOrEmpty(newRelativePath) || string.IsNullOrEmpty(settingsName)) return;
+
+                // The current name first, then the old ones: the data of the first one found is used.
+                List<string> sectionNames = new() { settingsName };
+                sectionNames.AddRange((legacySettingsNames ?? Array.Empty<string>()).Where(name => !string.IsNullOrEmpty(name) && !sectionNames.Contains(name)));
                 // FileLocation has no extension: the database adds it, File.Exists / WriteAllText need it.
                 newRelativePath = WithExtension(newRelativePath);
                 string newFile = Path.GetFullPath(Path.Combine(EnvPath.kUserDataPath, newRelativePath));
@@ -55,8 +75,14 @@ namespace ExtraLib.Helpers
                     .ToArray();
 
                 ILocalAssetDatabase userDatabase = AssetDatabase.user;
-                SettingAsset settingAsset = userDatabase.GetAssets<SettingAsset>().FirstOrDefault(asset => asset.name == settingsName);
-                List<SettingAsset.Fragment> oldFragments = settingAsset?.Where(fragment => !IsSameFile(fragment.meta.path, newFile)).ToList() ?? new List<SettingAsset.Fragment>();
+                List<SettingAsset> allSettingAssets = userDatabase.GetAssets<SettingAsset>().ToList();
+                // Old fragments, with their asset (to detach them), ordered by section name: current name first, then the old names.
+                // A section with an old name is old even in the new file (it would not be read there).
+                List<(SettingAsset asset, SettingAsset.Fragment fragment)> oldFragments = sectionNames
+                    .SelectMany(name => allSettingAssets.Where(asset => asset.name == name))
+                    .SelectMany(asset => asset.Select(fragment => (asset, fragment)))
+                    .Where(entry => entry.asset.name != settingsName || !IsSameFile(entry.fragment.meta.path, newFile))
+                    .ToList();
                 List<string> existingLegacyFiles = legacyFiles.Where(File.Exists).ToList();
 
                 if (oldFragments.Count == 0 && existingLegacyFiles.Count == 0)
@@ -65,7 +91,7 @@ namespace ExtraLib.Helpers
                     return;
                 }
 
-                IEnumerable<string> oldPaths = oldFragments.Select(fragment => fragment.meta.path).Concat(existingLegacyFiles).Distinct(StringComparer.OrdinalIgnoreCase);
+                IEnumerable<string> oldPaths = oldFragments.Select(entry => $"{entry.fragment.meta.path} ({entry.asset.name})").Concat(existingLegacyFiles).Distinct(StringComparer.OrdinalIgnoreCase);
                 logger.Info($"Migrating the {settingsName} settings from {string.Join(", ", oldPaths)} to {newFile}");
 
                 // 1. Write the old data to the new file. If it already exists, it is the most recent one and already indexed: keep it.
@@ -76,10 +102,11 @@ namespace ExtraLib.Helpers
                     Variant data = null;
                     foreach (string legacyFile in existingLegacyFiles)
                     {
-                        data = oldFragments.FirstOrDefault(fragment => IsSameFile(fragment.meta.path, legacyFile))?.variant ?? ReadSettingsFile(legacyFile, settingsName);
+                        data = oldFragments.FirstOrDefault(entry => IsSameFile(entry.fragment.meta.path, legacyFile) && entry.fragment.variant != null).fragment?.variant
+                            ?? ReadSettingsFile(legacyFile, sectionNames);
                         if (data != null) break;
                     }
-                    data ??= oldFragments.FirstOrDefault(fragment => fragment.variant != null)?.variant;
+                    data ??= oldFragments.FirstOrDefault(entry => entry.fragment.variant != null).fragment?.variant;
 
                     if (data != null)
                     {
@@ -91,7 +118,7 @@ namespace ExtraLib.Helpers
 
                 // 2. Detach the old fragments, so the game no longer reads or writes them. The other old files are shared
                 // with other mods (FallbackSettings.coc...): the game rewrites them without this section on its next settings save.
-                foreach (SettingAsset.Fragment fragment in oldFragments) GetFragments(settingAsset)?.Remove(fragment);
+                foreach ((SettingAsset asset, SettingAsset.Fragment fragment) in oldFragments) GetFragments(asset)?.Remove(fragment);
 
                 // 3. Delete the dedicated files, with their folders when left empty. Any setting asset still bound to one of them
                 // (an old section name) is detached from it too, otherwise the game would write the file back on save.
@@ -153,12 +180,12 @@ namespace ExtraLib.Helpers
             }
         }
 
-        /// <summary>Reads a section of a single-section .coc file ("name" line followed by a JSON object).</summary>
-        private static Variant ReadSettingsFile(string path, string sectionName)
+        /// <summary>Reads the section of a single-section .coc file ("name" line followed by a JSON object) if it has one of the names.</summary>
+        private static Variant ReadSettingsFile(string path, IEnumerable<string> sectionNames)
         {
             string text = File.ReadAllText(path);
             int start = text.IndexOf('{');
-            if (start < 0 || !text.Substring(0, start).Trim().Equals(sectionName)) return null;
+            if (start < 0 || !sectionNames.Contains(text.Substring(0, start).Trim())) return null;
             return JSON.Load(text.Substring(start));
         }
     }

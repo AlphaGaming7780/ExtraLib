@@ -253,7 +253,15 @@ namespace ExtraLib.Systems.UI
 
         private void SelectAssetCategory(Entity entity)
         {
-            _ToolbarUISystemTraverse.Method("SelectAssetCategory", new Type[] { typeof(Entity) }).GetValue(entity);
+            // SelectUIObject (public since 1.6.5f1) calls the private SelectAssetCategory for an entity with
+            // UIAssetCategoryData, but anything else (Entity.Null included) goes to SelectAsset and changes the tool.
+            // SelectAssetCategory did nothing for those, so they are skipped here.
+            if (entity == Entity.Null
+                || !EntityManager.HasComponent<UIAssetCategoryData>(entity)
+                || EntityManager.HasComponent<UIAssetMenuData>(entity))
+                return;
+
+            _ToolbarUISystem.SelectUIObject(entity);
         }
 
         private NativeList<UIObjectInfo> GetSortedCategories(DynamicBuffer<UIGroupElement> elements)
