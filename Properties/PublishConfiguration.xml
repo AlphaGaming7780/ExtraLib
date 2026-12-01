@@ -47,8 +47,8 @@ Special thanks to YenYang, T.D.W and krzychu124 for their invaluable tips and as
 	<!--<ChangeLog Value="TEST" />-->
 	<ChangeLog>
 ### Improvements
-- Updated for game version 1.7.0f1.
-- Adapted to the new asset categories of game version 1.6.5f1.
+- Updated for game version 1.7.0f1 (Parks & Adventures).
+- Adapted to the new merged asset categories of the game.
 
 ### Fixes
 - ExtraPanels can now be closed with Esc (or B on a controller).
