@@ -11,23 +11,32 @@ You can now register any prefab into the **EAM** menu by adding a single compone
 ### Setup
 
 1. Add the **`EditorAssetCategoryOverride`** component to your prefab.
-2. In the **`m_IncludeCategories`** field (string array), add an entry starting with `EAM`.
+2. In the **`m_IncludeCategories`** field (string array), add an entry starting with `EAM/` or `EAM+/`.
 
 ### Format
 `EAM/<Category>/<Subcategory>/.../<FinalCategory>`
+`EAM+/<Category>/<Subcategory>/.../<FinalCategory>`
 - Each `/` creates a **nested category level** in the UI menu.
-- You need **at least 3 segments**: `EAM`, a root category, and a final category.
+- You need **at least 3 segments**: `EAM` (or `EAM+`), a root category, and a final category.
 - The **last segment** can include an optional **priority** using `:` → `CategoryName:priority`
   - Priority is an integer that controls the **sort order** of the asset within its category (lower = appears first).
   - If omitted, defaults to `int.MaxValue (2147483647)`.
 
+### `EAM/` or `EAM+/`
+
+- **`EAM/`** moves the asset: the EAM category **replaces** its main category, so it no longer shows in its previous tab.
+- **`EAM+/`** adds the asset: it **stays in its current categories** (its vanilla tab for example) and **also** shows in the EAM category. If the asset has no category yet, it behaves like `EAM/`.
+
 ### Examples
 
 `EAM/Surfaces/Ground`
-→ Adds the asset under **Surfaces → Ground**, priority `int.MaxValue (2147483647)`
+→ Moves the asset to **Surfaces → Ground**, priority `int.MaxValue (2147483647)`
 
 `EAM/Surfaces/Ground:2558`
 → Same location, but with priority `2558`
+
+`EAM+/Surfaces/Ground:2558`
+→ Also shows the asset in **Surfaces → Ground**, priority `2558`, and keeps it in its current tab
 
 `EAM/Trees/Deciduous/Oak`
 → Creates a nested path: **Trees → Deciduous → Oak**, priority `int.MaxValue (2147483647)`
@@ -38,11 +47,17 @@ You can now register any prefab into the **EAM** menu by adding a single compone
 `EAM/Fences/Wooden/Panels:100`
 → **Fences → Wooden → Panels**, priority `100`
 
+An asset can have several entries, for example:
+- `EAM/Props/Urban/Benches:10`
+- `EAM+/Props/Parks/Benches:5`
+
+→ The asset is moved to **Props → Urban → Benches** and also shows in **Props → Parks → Benches**.
+
 ### Notes
 
-- Only the **first valid** `EAM` entry is used (the loop breaks after processing one).
+- Only the **first valid** `EAM/` entry is used (an asset has one main category); **every** `EAM+/` entry is used.
 - If the prefab doesn't already have a `UIObject` component, one will be **created automatically** with a default icon.
-- If it already has one, only the **priority** will be updated.
+- If it already has one, only the **priority** will be updated by an `EAM/` entry. An `EAM+/` entry sets the priority of the asset in that category only.
 - Categories are **created on the fly** if they don't exist yet — no need to pre-register them.
 
 # Translation
