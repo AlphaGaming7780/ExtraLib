@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using Colossal.Core;
 using Colossal.IO.AssetDatabase;
 using Colossal.PSI.Common;
@@ -13,6 +15,7 @@ using Game.SceneFlow;
 using Game.UI.Menu;
 using Unity.Collections;
 using Unity.Entities;
+using UnityEngine;
 
 namespace ExtraLib.Helpers
 {
@@ -38,6 +41,23 @@ namespace ExtraLib.Helpers
             // Entity equality includes its version, so a destroyed prefab's reused index counts as new.
             public readonly HashSet<Entity> processed = new();
         }
+
+        private class ResumeWait
+        {
+            public Func<bool> isFinished;
+            public string name;
+        }
+
+        private static readonly List<ResumeWait> s_ResumeWaits = new();
+
+        // A wait that never ends must not lock the loading screen: without a new prefab for this long, it is dropped.
+        private const float kMaxSecondsWithoutNewPrefab = 120f;
+
+        // Same as the game after it adds prefabs: lets the prefab systems initialize the last ones.
+        private const int kFramesAfterResumeWaits = 4;
+
+        // The main menu, a save or a map finished loading: from then on, the player chooses what to load.
+        private static bool s_FirstLoadingDone;
 
         private static readonly List<Action> s_OnInitialize = new();
         private static readonly List<Action> s_OnMainMenu = new();
@@ -156,6 +176,23 @@ namespace ExtraLib.Helpers
         }
 
         public static bool RemoveOnActivePlaysetChanged(Action callback) => s_OnActivePlaysetChanged.Remove(callback);
+
+        /// <summary>
+        /// When the launcher's "Resume" loads the last save without the main menu, the save waits, behind the loading
+        /// screen, until <paramref name="isFinished"/> returns true. For work started in <see cref="AddOnInitialize"/>
+        /// that lasts several frames and adds prefabs a save can use. To register in OnLoad.
+        /// Nothing loaded from the main menu, or after that first save, waits.
+        /// <paramref name="isFinished"/> is called every frame on the main thread, so it must be fast. If it throws, or
+        /// if no prefab is added for 2 minutes, the save loads anyway.
+        /// </summary>
+        /// <param name="name">Shown in the log.</param>
+        public static void AddWaitBeforeResume(Func<bool> isFinished, string name = null)
+        {
+            if (isFinished == null) return;
+            s_ResumeWaits.Add(new ResumeWait { isFinished = isFinished, name = name ?? isFinished.Method.DeclaringType?.ToString() });
+        }
+
+        public static bool RemoveWaitBeforeResume(Func<bool> isFinished) => s_ResumeWaits.RemoveAll(w => w.isFinished == isFinished) > 0;
 
         #endregion
 
@@ -279,6 +316,7 @@ namespace ExtraLib.Helpers
 
         private static void OnGameLoadingComplete(Purpose purpose, GameMode mode)
         {
+            s_FirstLoadingDone = true;
             if (mode == GameMode.MainMenu) InvokeMainMenu();
         }
 
@@ -305,6 +343,101 @@ namespace ExtraLib.Helpers
                 ScheduleEditEntities(waitForPrefabs: true);
             });
         }
+
+        #endregion
+
+        #region Resume
+
+        /// <summary>
+        /// Called with the game's own wait for its mods. Returns it as is when nothing more has to be waited for.
+        /// </summary>
+        internal static Task WaitBeforeResume(Task waitForMods)
+        {
+            if (s_FirstLoadingDone || s_ResumeWaits.Count == 0 || !GameManager.instance.configuration.continuelastsave)
+                return waitForMods;
+
+            return WaitForModsThenResumeWaits(waitForMods);
+        }
+
+        private static async Task WaitForModsThenResumeWaits(Task waitForMods)
+        {
+            await waitForMods;
+
+            try { await RunResumeWaits(); }
+            catch (Exception e) { EL.Logger.Error(e); }
+        }
+
+        private static Task RunResumeWaits()
+        {
+            TaskCompletionSource<bool> tcs = new();
+
+            List<ResumeWait> waits = null;
+            bool waited = false;
+            int framesLeft = kFramesAfterResumeWaits;
+            int prefabCount = -1;
+            float startTime = 0f;
+            float lastProgressTime = 0f;
+            EntityQuery prefabQuery = default;
+
+            MainThreadDispatcher.RegisterUpdater(() =>
+            {
+                try
+                {
+                    if (waits == null)
+                    {
+                        waits = new List<ResumeWait>(s_ResumeWaits);
+                        startTime = lastProgressTime = Time.realtimeSinceStartup;
+                        prefabQuery = EL.m_EntityManager.CreateEntityQuery(ComponentType.ReadOnly<PrefabData>());
+                    }
+
+                    waits.RemoveAll(IsFinished);
+
+                    if (waits.Count > 0)
+                    {
+                        if (!waited)
+                        {
+                            waited = true;
+                            EL.Logger.Info($"Resuming the last save, it waits for: {JoinNames(waits)}.");
+                        }
+
+                        int count = prefabQuery.CalculateEntityCount();
+                        if (count != prefabCount)
+                        {
+                            prefabCount = count;
+                            lastProgressTime = Time.realtimeSinceStartup;
+                        }
+
+                        if (Time.realtimeSinceStartup - lastProgressTime < kMaxSecondsWithoutNewPrefab) return false;
+
+                        EL.Logger.Warn($"No prefab was added for {kMaxSecondsWithoutNewPrefab}s, the save loads without waiting for: {JoinNames(waits)}.");
+                    }
+                    else if (waited && framesLeft-- > 0) return false;
+
+                    if (waited) EL.Logger.Info($"The resumed save waited {Time.realtimeSinceStartup - startTime:F2}s.");
+                    prefabQuery.Dispose();
+                    tcs.TrySetResult(true);
+                }
+                catch (Exception e)
+                {
+                    tcs.TrySetException(e);
+                }
+                return true;
+            });
+
+            return tcs.Task;
+        }
+
+        private static bool IsFinished(ResumeWait wait)
+        {
+            try { return wait.isFinished(); }
+            catch (Exception e)
+            {
+                EL.Logger.Error(e);
+                return true;
+            }
+        }
+
+        private static string JoinNames(List<ResumeWait> waits) => string.Join(", ", waits.Select(w => w.name));
 
         #endregion
 

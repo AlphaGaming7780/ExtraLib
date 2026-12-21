@@ -36,7 +36,7 @@ Special thanks to YenYang, T.D.W and krzychu124 for their invaluable tips and as
 	<!--Link to the forum post where the Mod can be discussed-->
 	<ForumLink Value="" />
 	<!--Version of the Mod-->
-	<ModVersion Value="1.4.14" />
+	<ModVersion Value="1.4.15" />
 	<!--Recommended version of the base game to use the Mod-->
 	<GameVersion Value="1.7.*" />
 	<!--Dependency for the Mod, can be set multiple times-->
@@ -47,11 +47,12 @@ Special thanks to YenYang, T.D.W and krzychu124 for their invaluable tips and as
 	<!--<ChangeLog Value="TEST" />-->
 	<ChangeLog>
 ### Improvements
-- Updated for game version 1.7.0f1 (Parks and Adventures).
-- Adapted to the new merged asset categories of the game.
+- The EXTRA mods are now initialized during the loading screen of the game, before the main menu.
+- Added ModHelper, new tools for mods using ExtraLib to know when the game, the mods and the prefabs are loaded.
+- Mods using ExtraLib can now make the save wait for them when using the "Resume" button of the launcher.
 
 ### Fixes
-- ExtraPanels can now be closed with Esc (or B on a controller).
+- Fixed the EXTRA mods not being initialized when using the "Resume" button of the launcher.
 	</ChangeLog>
 	<!--External link. supported types are discord, github, youtube, twitch, x, paypal, patreon-->
 	<ExternalLink Type="crowdin" Url="https://crowdin.com/project/extralib" />
