@@ -67,14 +67,15 @@ namespace ExtraLib.Helpers
         private static ParadoxModsDataSource s_ModsDataSource;
 
         /// <summary>
-        /// True once mods are loaded and the main menu was reached for the first time.
+        /// True once the game finished booting (mods and prefabs loaded) and the first pass of callbacks started.
         /// </summary>
         public static bool IsInitialized => s_Initialized;
 
         #region Registration
 
         /// <summary>
-        /// Called once, when mods are loaded and the main menu is ready.
+        /// Called once, when the game finished booting: every mod and prefab is loaded, but neither the main menu
+        /// nor a save is. So it is also called when the launcher's "Resume" loads a save without the main menu.
         /// Registered after that (mod enabled at runtime), it is called on the next frame where the main menu is ready.
         /// </summary>
         public static void AddOnInitialize(Action callback)
@@ -108,7 +109,8 @@ namespace ExtraLib.Helpers
         public static bool RemoveOnMainMenu(Action callback) => s_OnMainMenu.Remove(callback);
 
         /// <summary>
-        /// Called with the entities matching <paramref name="queryDesc"/>, when the main menu is ready (prefabs loaded).
+        /// Called with the entities matching <paramref name="queryDesc"/>, when the game finished booting (prefabs loaded),
+        /// before the main menu or a save is loaded.
         /// Called again after each playset change that added matching prefabs (asset mod enabled at runtime), with only
         /// the entities it never got: each entity is given once. Not called when there is no new entity.
         /// Registered after the first pass (mod enabled at runtime), a new pass runs for it alone.
@@ -164,9 +166,11 @@ namespace ExtraLib.Helpers
             if (s_SetUp) return;
             s_SetUp = true;
 
+            GameManager.instance.onWorldReady += OnWorldReady;
             GameManager.instance.onGamePreload += OnGamePreload;
             GameManager.instance.onGameLoadingComplete += OnGameLoadingComplete;
 
+            // ExtraLib enabled at runtime: onWorldReady was already raised, wait for the main menu instead.
             MainThreadDispatcher.RegisterUpdater(TryInitialize);
         }
 
@@ -177,6 +181,7 @@ namespace ExtraLib.Helpers
 
             if (GameManager.instance != null)
             {
+                GameManager.instance.onWorldReady -= OnWorldReady;
                 GameManager.instance.onGamePreload -= OnGamePreload;
                 GameManager.instance.onGameLoadingComplete -= OnGameLoadingComplete;
             }
@@ -232,29 +237,44 @@ namespace ExtraLib.Helpers
             if (s_Initialized) return true;
             if (!IsReady()) return false;
 
-            // Set first: whatever a callback throws, this updater must not run again
-            // (MainThreadDispatcher calls it every frame until it returns true).
+            Initialize();
+
+            // The main menu loading completed before ExtraLib was loaded.
+            InvokeMainMenu();
+            return true;
+        }
+
+        /// <summary>
+        /// Raised once by the game at the end of the boot: mods and prefabs are loaded and initialized, and the game
+        /// has not chosen yet between the main menu and a save (launcher "Resume", -startGame, -startEditor).
+        /// </summary>
+        private static void OnWorldReady() => Initialize();
+
+        private static void Initialize()
+        {
+            if (s_Initialized) return;
+
+            // Set first: whatever a callback throws, this must not run again.
             s_Initialized = true;
 
-            try
-            {
-                StartEditEntities();
+            // Not spread over frames: a save can start loading right after, and must see the edited prefabs.
+            RunEditEntitiesNow();
 
-                InvokeAll(s_OnInitialize);
+            InvokeAll(s_OnInitialize);
 
-                // ExtraLib enabled at runtime while in the main menu: the main menu loading completed before it was loaded.
-                InvokeMainMenu();
-            }
-            catch (Exception e) { EL.Logger.Error(e); }
+            // Requests added by the callbacks above.
+            RunEditEntitiesNow();
 
             EL.Logger.Info("ExtraLib Initialized.");
-
-            return true;
         }
 
         private static void OnGamePreload(Purpose purpose, GameMode mode)
         {
             s_MainMenuInvoked = false;
+
+            // Mods loaded after onWorldReady (the game defers them when Paradox Mods is slow to answer) while a save
+            // was already waiting for them: last chance before the save is read.
+            if (mode != GameMode.MainMenu) Initialize();
         }
 
         private static void OnGameLoadingComplete(Purpose purpose, GameMode mode)
@@ -341,6 +361,19 @@ namespace ExtraLib.Helpers
             GameManager.instance.StartCoroutine(EditEntities());
         }
 
+        private static void RunEditEntitiesNow()
+        {
+            if (s_IsEditingEntities || s_PendingEditEntities.Count == 0) return;
+            s_IsEditingEntities = true;
+
+            try
+            {
+                IEnumerator pass = EditEntities();
+                while (pass.MoveNext()) { }
+            }
+            catch (Exception e) { EL.Logger.Error(e); }
+        }
+
         private static IEnumerator EditEntities()
         {
             int curentIndex = 0;
@@ -401,7 +434,7 @@ namespace ExtraLib.Helpers
                     catch (Exception e) { EL.Logger.Error(e); }
 
                     curentIndex++;
-                    // One callback per frame, as before. Requests with nothing new cost no frame.
+                    // One callback per frame, except in RunEditEntitiesNow. Requests with nothing new cost no frame.
                     if (invoked) yield return null;
                 }
             }
