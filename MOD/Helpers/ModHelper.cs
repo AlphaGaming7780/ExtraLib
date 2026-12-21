@@ -1,0 +1,457 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using Colossal.Core;
+using Colossal.IO.AssetDatabase;
+using Colossal.PSI.Common;
+using Colossal.Serialization.Entities;
+using ExtraLib.ClassExtension;
+using Game;
+using Game.Common;
+using Game.Prefabs;
+using Game.SceneFlow;
+using Game.UI.Menu;
+using Unity.Collections;
+using Unity.Entities;
+
+namespace ExtraLib.Helpers
+{
+    /// <summary>
+    /// Mod lifecycle callbacks. Mods can be enabled at runtime (the game then calls
+    /// ModManager.Initialize(reinitialize: true), which runs the new mods' OnLoad): a callback registered after
+    /// the moment it waits for is still called, on a later frame, instead of being ignored until a restart.
+    /// Disabling a loaded code mod needs a restart (the game never calls OnDispose before quitting), so the
+    /// Remove methods are only needed by a mod that wants to stop listening by itself.
+    /// Every callback runs on the main thread, in its own try/catch.
+    /// </summary>
+    public static class ModHelper
+    {
+        public delegate void EditEntitiesCallback(NativeArray<Entity> entities);
+
+        private class EditEntitiesRequest
+        {
+            public EditEntitiesCallback callback;
+            public EntityQueryDesc queryDesc;
+            public string name;
+
+            // Entities already given to the callback: a later pass only gives it the new ones.
+            // Entity equality includes its version, so a destroyed prefab's reused index counts as new.
+            public readonly HashSet<Entity> processed = new();
+        }
+
+        private static readonly List<Action> s_OnInitialize = new();
+        private static readonly List<Action> s_OnMainMenu = new();
+        private static readonly List<Action> s_OnActivePlaysetChanged = new();
+
+        // Every registered request, kept to run them again on the prefabs added by a playset change.
+        private static readonly List<EditEntitiesRequest> s_EditEntitiesRequests = new();
+
+        // Requests waiting for the next pass. Drained by EditEntities.
+        private static readonly List<EditEntitiesRequest> s_PendingEditEntities = new();
+
+        // A pass started after a playset change waits for the added prefabs to be initialized (no Created tag left),
+        // as their components are only filled then. Capped in case the tag stays on a prefab.
+        private const int kMaxFramesWaitingForPrefabs = 300;
+        private static EntityQuery s_CreatedPrefabsQuery;
+        private static bool s_HasCreatedPrefabsQuery;
+
+        private static bool s_SetUp;
+        private static bool s_Initialized;
+        private static bool s_IsEditingEntities;
+        private static bool s_EditEntitiesScheduled;
+        private static bool s_ScheduledWaitForPrefabs;
+
+        // True once the main menu callbacks ran for the current main menu. Reset on every game preload.
+        private static bool s_MainMenuInvoked;
+
+        private static ParadoxModsDataSource s_ModsDataSource;
+
+        /// <summary>
+        /// True once mods are loaded and the main menu was reached for the first time.
+        /// </summary>
+        public static bool IsInitialized => s_Initialized;
+
+        #region Registration
+
+        /// <summary>
+        /// Called once, when mods are loaded and the main menu is ready.
+        /// Registered after that (mod enabled at runtime), it is called on the next frame where the main menu is ready.
+        /// </summary>
+        public static void AddOnInitialize(Action callback)
+        {
+            if (callback == null) return;
+            s_OnInitialize.Add(callback);
+
+            if (s_Initialized) RunWhenReady(() =>
+            {
+                if (s_OnInitialize.Contains(callback)) InvokeSafe(callback);
+            });
+        }
+
+        public static bool RemoveOnInitialize(Action callback) => s_OnInitialize.Remove(callback);
+
+        /// <summary>
+        /// Called each time the main menu is reached.
+        /// Registered while already in the main menu (mod enabled at runtime), it is also called right away, on a later frame.
+        /// </summary>
+        public static void AddOnMainMenu(Action callback)
+        {
+            if (callback == null) return;
+            s_OnMainMenu.Add(callback);
+
+            if (s_Initialized && s_MainMenuInvoked) RunWhenReady(() =>
+            {
+                if (s_MainMenuInvoked && s_OnMainMenu.Contains(callback)) InvokeSafe(callback);
+            });
+        }
+
+        public static bool RemoveOnMainMenu(Action callback) => s_OnMainMenu.Remove(callback);
+
+        /// <summary>
+        /// Called with the entities matching <paramref name="queryDesc"/>, when the main menu is ready (prefabs loaded).
+        /// Called again after each playset change that added matching prefabs (asset mod enabled at runtime), with only
+        /// the entities it never got: each entity is given once. Not called when there is no new entity.
+        /// Registered after the first pass (mod enabled at runtime), a new pass runs for it alone.
+        /// </summary>
+        public static void AddOnEditEntities(EditEntitiesCallback callback, EntityQueryDesc queryDesc)
+        {
+            AddOnEditEntities(callback, queryDesc, callback?.Method.DeclaringType?.ToString());
+        }
+
+        internal static void AddOnEditEntities(EditEntitiesCallback callback, EntityQueryDesc queryDesc, string name)
+        {
+            if (callback == null || queryDesc == null) return;
+
+            EditEntitiesRequest request = new() { callback = callback, queryDesc = queryDesc, name = name };
+            s_EditEntitiesRequests.Add(request);
+            s_PendingEditEntities.Add(request);
+
+            SubscribeToModsDataSource();
+
+            // Before the first pass, it picks it up.
+            if (s_Initialized) ScheduleEditEntities(waitForPrefabs: false);
+        }
+
+        /// <summary>
+        /// The callback is no longer called, by the pending pass nor after playset changes.
+        /// </summary>
+        public static bool RemoveOnEditEntities(EditEntitiesCallback callback)
+        {
+            s_PendingEditEntities.RemoveAll(r => r.callback == callback);
+            return s_EditEntitiesRequests.RemoveAll(r => r.callback == callback) > 0;
+        }
+
+        /// <summary>
+        /// Called after the active playset or a mod's status changed (a mod enabled or disabled, a playset switch),
+        /// after the OnLoad of code mods enabled by this change. Also called for changes that need no restart
+        /// (assets only), so the callback must be safe to run several times.
+        /// </summary>
+        public static void AddOnActivePlaysetChanged(Action callback)
+        {
+            if (callback == null) return;
+            s_OnActivePlaysetChanged.Add(callback);
+            SubscribeToModsDataSource();
+        }
+
+        public static bool RemoveOnActivePlaysetChanged(Action callback) => s_OnActivePlaysetChanged.Remove(callback);
+
+        #endregion
+
+        #region Setup
+
+        internal static void Setup()
+        {
+            if (s_SetUp) return;
+            s_SetUp = true;
+
+            GameManager.instance.onGamePreload += OnGamePreload;
+            GameManager.instance.onGameLoadingComplete += OnGameLoadingComplete;
+
+            MainThreadDispatcher.RegisterUpdater(TryInitialize);
+        }
+
+        internal static void Dispose()
+        {
+            if (!s_SetUp) return;
+            s_SetUp = false;
+
+            if (GameManager.instance != null)
+            {
+                GameManager.instance.onGamePreload -= OnGamePreload;
+                GameManager.instance.onGameLoadingComplete -= OnGameLoadingComplete;
+            }
+
+            if (s_ModsDataSource != null)
+            {
+                s_ModsDataSource.onAfterActivePlaysetOrModStatusChanged -= OnModsDataSourceChanged;
+                s_ModsDataSource = null;
+            }
+        }
+
+        private static void SubscribeToModsDataSource()
+        {
+            if (s_ModsDataSource != null) return;
+
+            try
+            {
+                if (AssetDatabase<ParadoxMods>.instance?.dataSource is not ParadoxModsDataSource dataSource)
+                {
+                    EL.Logger.Warn($"{nameof(ModHelper)}: the Paradox Mods data source was not found, playset change callbacks will not be called.");
+                    return;
+                }
+
+                dataSource.onAfterActivePlaysetOrModStatusChanged += OnModsDataSourceChanged;
+                s_ModsDataSource = dataSource;
+            }
+            catch (Exception e)
+            {
+                EL.Logger.Error(e);
+            }
+        }
+
+        #endregion
+
+        #region Game events
+
+        /// <summary>
+        /// Mods are loaded and the main menu is up and idle.
+        /// </summary>
+        private static bool IsReady()
+        {
+            GameManager gameManager = GameManager.instance;
+            return gameManager != null &&
+                gameManager.modManager != null &&
+                gameManager.modManager.isInitialized &&
+                gameManager.gameMode == GameMode.MainMenu &&
+                gameManager.state != GameManager.State.Loading &&
+                gameManager.state != GameManager.State.Booting;
+        }
+
+        private static bool TryInitialize()
+        {
+            if (s_Initialized) return true;
+            if (!IsReady()) return false;
+
+            // Set first: whatever a callback throws, this updater must not run again
+            // (MainThreadDispatcher calls it every frame until it returns true).
+            s_Initialized = true;
+
+            try
+            {
+                StartEditEntities();
+
+                InvokeAll(s_OnInitialize);
+
+                // ExtraLib enabled at runtime while in the main menu: the main menu loading completed before it was loaded.
+                InvokeMainMenu();
+            }
+            catch (Exception e) { EL.Logger.Error(e); }
+
+            EL.Logger.Info("ExtraLib Initialized.");
+
+            return true;
+        }
+
+        private static void OnGamePreload(Purpose purpose, GameMode mode)
+        {
+            s_MainMenuInvoked = false;
+        }
+
+        private static void OnGameLoadingComplete(Purpose purpose, GameMode mode)
+        {
+            if (mode == GameMode.MainMenu) InvokeMainMenu();
+        }
+
+        private static void InvokeMainMenu()
+        {
+            if (s_MainMenuInvoked) return;
+            s_MainMenuInvoked = true;
+            InvokeAll(s_OnMainMenu);
+        }
+
+        private static void OnModsDataSourceChanged()
+        {
+            MainThreadDispatcher.RunOnMainThread(() =>
+            {
+                InvokeAll(s_OnActivePlaysetChanged);
+
+                // Before the first pass, it sees every prefab anyway.
+                if (!s_Initialized || s_EditEntitiesRequests.Count == 0) return;
+
+                foreach (EditEntitiesRequest request in s_EditEntitiesRequests)
+                {
+                    if (!s_PendingEditEntities.Contains(request)) s_PendingEditEntities.Add(request);
+                }
+                ScheduleEditEntities(waitForPrefabs: true);
+            });
+        }
+
+        #endregion
+
+        #region Edit entities
+
+        private static void ScheduleEditEntities(bool waitForPrefabs)
+        {
+            // Already scheduled: it waits for prefabs too if one of the calls asked for it.
+            s_ScheduledWaitForPrefabs |= waitForPrefabs;
+            if (s_EditEntitiesScheduled) return;
+            s_EditEntitiesScheduled = true;
+
+            int framesWaited = 0;
+            MainThreadDispatcher.RegisterUpdater(() =>
+            {
+                if (!IsReady()) return false;
+
+                if (s_ScheduledWaitForPrefabs && HasPrefabsBeingCreated() && ++framesWaited < kMaxFramesWaitingForPrefabs)
+                    return false;
+
+                s_EditEntitiesScheduled = false;
+                s_ScheduledWaitForPrefabs = false;
+                try { StartEditEntities(); }
+                catch (Exception e) { EL.Logger.Error(e); }
+                return true;
+            });
+        }
+
+        private static bool HasPrefabsBeingCreated()
+        {
+            try
+            {
+                if (!s_HasCreatedPrefabsQuery)
+                {
+                    s_CreatedPrefabsQuery = EL.m_EntityManager.CreateEntityQuery(
+                        ComponentType.ReadOnly<PrefabData>(),
+                        ComponentType.ReadOnly<Created>());
+                    s_HasCreatedPrefabsQuery = true;
+                }
+                return !s_CreatedPrefabsQuery.IsEmptyIgnoreFilter;
+            }
+            catch (Exception e)
+            {
+                EL.Logger.Error(e);
+                return false;
+            }
+        }
+
+        private static void StartEditEntities()
+        {
+            // A running pass drains the list, including requests added meanwhile.
+            if (s_IsEditingEntities || s_PendingEditEntities.Count == 0) return;
+            s_IsEditingEntities = true;
+            GameManager.instance.StartCoroutine(EditEntities());
+        }
+
+        private static IEnumerator EditEntities()
+        {
+            int curentIndex = 0;
+
+            // Shown only once a callback has new entities: a playset change that added nothing matching shows nothing.
+            NotificationUISystem.NotificationInfo notificationInfo = default;
+            bool hasNotification = false;
+
+            try
+            {
+                // Take from the front instead of foreach: requests added during the yields are handled in this pass.
+                while (s_PendingEditEntities.Count > 0)
+                {
+                    EditEntitiesRequest request = s_PendingEditEntities[0];
+                    s_PendingEditEntities.RemoveAt(0);
+                    bool invoked = false;
+
+                    try
+                    {
+                        EntityQuery entityQuery = EL.m_EntityManager.CreateEntityQuery(request.queryDesc);
+                        NativeArray<Entity> allEntities = entityQuery.ToEntityArray(Allocator.Temp);
+                        entityQuery.Dispose();
+
+                        NativeList<Entity> newEntities = new(allEntities.Length, Allocator.Temp);
+                        foreach (Entity entity in allEntities)
+                        {
+                            if (request.processed.Add(entity)) newEntities.Add(entity);
+                        }
+                        allEntities.Dispose();
+
+                        try
+                        {
+                            if (newEntities.Length > 0)
+                            {
+                                if (!hasNotification)
+                                {
+                                    notificationInfo = EL.m_NotificationUISystem.AddOrUpdateNotification(
+                                        $"{nameof(EL)}.{nameof(ModHelper)}.{nameof(EditEntities)}",
+                                        title: "ExtraLib, Editing Entities",
+                                        progressState: ProgressState.Indeterminate,
+                                        progress: 0,
+                                        thumbnail: $"{Icons.COUIBaseLocation}/Icons/Icon.svg"
+                                    );
+                                    hasNotification = true;
+                                }
+
+                                notificationInfo.progressState = ProgressState.Progressing;
+                                notificationInfo.progress = (int)(curentIndex / (float)(curentIndex + s_PendingEditEntities.Count + 1) * 100);
+                                notificationInfo.text = request.name;
+                                EL.m_NotificationUISystem.AddOrUpdateNotification(ref notificationInfo);
+
+                                invoked = true;
+                                request.callback.Invoke(newEntities.AsArray());
+                            }
+                        }
+                        finally { newEntities.Dispose(); }
+                    }
+                    catch (Exception e) { EL.Logger.Error(e); }
+
+                    curentIndex++;
+                    // One callback per frame, as before. Requests with nothing new cost no frame.
+                    if (invoked) yield return null;
+                }
+            }
+            finally
+            {
+                s_IsEditingEntities = false;
+            }
+
+            if (!hasNotification) yield break;
+
+            EL.m_NotificationUISystem.RemoveNotification(
+                identifier: notificationInfo.id,
+                delay: 5f,
+                text: "Complete",
+                progressState: ProgressState.Complete,
+                progress: 100
+            );
+        }
+
+        #endregion
+
+        #region Utils
+
+        /// <summary>
+        /// Runs the action on a later frame, once <see cref="IsReady"/> is true. Registered from a mod's OnLoad,
+        /// it runs after every mod of the same ModManager pass is loaded.
+        /// </summary>
+        private static void RunWhenReady(Action action)
+        {
+            MainThreadDispatcher.RegisterUpdater(() =>
+            {
+                if (!IsReady()) return false;
+                InvokeSafe(action);
+                return true;
+            });
+        }
+
+        private static void InvokeAll(List<Action> callbacks)
+        {
+            // Copy: a callback can add or remove callbacks.
+            foreach (Action callback in callbacks.ToArray())
+                InvokeSafe(callback);
+        }
+
+        private static void InvokeSafe(Action callback)
+        {
+            try { callback(); }
+            catch (Exception e) { EL.Logger.Error(e); }
+        }
+
+        #endregion
+    }
+}

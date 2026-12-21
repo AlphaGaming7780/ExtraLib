@@ -1,4 +1,5 @@
-﻿using Colossal.Logging;
+using System;
+using Colossal.Logging;
 using Game;
 using Game.Modding;
 using HarmonyLib;
@@ -60,9 +61,16 @@ namespace ExtraLib
 
 			ExtraLocalization.LoadLocalization(Logger, Assembly.GetExecutingAssembly(), false);
 
+			World world = updateSystem.World;
+			m_PrefabSystem = world.GetOrCreateSystemManaged<PrefabSystem>();
+			m_ToolbarUISystem = world.GetOrCreateSystemManaged<ToolbarUISystem>();
+			m_NotificationUISystem = world.GetOrCreateSystemManaged<NotificationUISystem>();
+			m_EntityManager = world.EntityManager;
+
+			ModHelper.Setup();
+
 			updateSystem.UpdateAt<AssetMultiCategory>(SystemUpdatePhase.UIUpdate);
             updateSystem.UpdateAt<ExtraPanelsUISystem>(SystemUpdatePhase.UIUpdate);
-            updateSystem.UpdateAt<MainSystem>(SystemUpdatePhase.LateUpdate);
 
             ExtraPanelsUISystem extraPanelsUISystem = updateSystem.World.GetOrCreateSystemManaged<ExtraPanelsUISystem>();
             extraPanelsUISystem.AddExtraPanel<FileBrowserPanel>();
@@ -88,6 +96,7 @@ namespace ExtraLib
 		public void OnDispose()
 		{
 			Logger.Info(nameof(OnDispose));
+            ModHelper.Dispose();
             harmony.UnpatchAll($"{nameof(ExtraLib)}.{nameof(EL)}");
 			Icons.UnLoadAllIconsFolder();
 		}
@@ -97,24 +106,32 @@ namespace ExtraLib
             return Assembly.GetExecutingAssembly().GetManifestResourceStream("ExtraLib.embedded." + embeddedPath);
         }
 
+        // Old API, kept so mods built against it keep working. They forward to ModHelper.
+
+        [Obsolete("Use ModHelper.AddOnEditEntities.")]
         public static void AddOnEditEnities(MainSystem.OnEditEnities onEditEnities, EntityQueryDesc entityQueryDesc)
         {
-            AddOnEditEnities(new(onEditEnities, entityQueryDesc));
+            AddOnEditEnities(new MainSystem.EntityRequester(onEditEnities, entityQueryDesc));
         }
 
+        [Obsolete("Use ModHelper.AddOnEditEntities.")]
         public static void AddOnEditEnities(MainSystem.EntityRequester entityRequester)
         {
-            MainSystem.entityRequesters.Add(entityRequester);
+            MainSystem.OnEditEnities callback = entityRequester.onEditEnities;
+            if (callback == null) return;
+            ModHelper.AddOnEditEntities(callback.Invoke, entityRequester.entityQueryDesc, callback.Method.DeclaringType?.ToString());
         }
 
+        [Obsolete("Use ModHelper.AddOnMainMenu.")]
         public static void AddOnMainMenu(MainSystem.OnMainMenu OnMainMenu)
         {
-            MainSystem.onMainMenu += OnMainMenu;
+            if (OnMainMenu != null) ModHelper.AddOnMainMenu(OnMainMenu.Invoke);
         }
 
+        [Obsolete("Use ModHelper.AddOnInitialize.")]
         public static void AddOnInitialize(MainSystem.OnInitialize OnInitialize)
         {
-            MainSystem.onInitialize += OnInitialize;
+            if (OnInitialize != null) ModHelper.AddOnInitialize(OnInitialize.Invoke);
         }
 
     }
